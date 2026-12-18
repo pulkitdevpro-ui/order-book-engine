@@ -1,0 +1,9 @@
+build/
+cmake-build-*/
+.vscode/
+.idea/
+.env
+*.pem
+*.key
+*.log
+compile_commands.json
