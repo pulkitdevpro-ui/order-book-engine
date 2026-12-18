@@ -96,7 +96,7 @@ int main(int argc, char** argv) {
             if (!parse_type(tok[2], o.type)) { bad("unknown order type"); continue; }
             if (!parse_number(tok[3], o.price) || !parse_number(tok[4], o.qty) ||
                 !parse_number(tok[5], o.id)) {
-                bad("price, qty and id must be non-negative integers (price may not be negative here)");
+                bad("price must be an integer; qty and id must be non-negative integers");
                 continue;
             }
             std::printf("> %s\n", line.c_str());
