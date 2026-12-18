@@ -4,7 +4,7 @@
 
 namespace ob {
 
-FastBook::FastBook(BookConfig cfg) : cfg_(cfg) {
+FastBook::FastBook(BookConfig cfg) : cfg_(cfg), ids_(cfg.max_orders) {
     const auto levels = static_cast<std::size_t>(cfg_.max_price - cfg_.min_price + 1);
     bids_.assign(levels, Level{});
     asks_.assign(levels, Level{});
@@ -13,7 +13,6 @@ FastBook::FastBook(BookConfig cfg) : cfg_(cfg) {
         pool_[i].next = i + 1 < pool_.size() ? static_cast<std::uint32_t>(i + 1) : kNil;
     }
     free_head_ = pool_.empty() ? kNil : 0;
-    index_.reserve(cfg_.max_orders);
 }
 
 std::uint32_t FastBook::alloc() {
@@ -46,7 +45,7 @@ void FastBook::rest(Side side, OrderId id, Price price, Qty qty) {
     } else {
         if (best_ask_ < 0 || ii < best_ask_) best_ask_ = ii;
     }
-    index_[id] = slot;
+    ids_.insert(id, slot);
     ++live_;
 }
 
@@ -74,7 +73,7 @@ void FastBook::remove(std::uint32_t slot) {
     else level.tail = n.prev;
     level.total -= n.qty;
     --level.count;
-    index_.erase(n.id);
+    ids_.erase(n.id);
     --live_;
     const Side side = n.side;
     n.next = free_head_;
@@ -145,7 +144,7 @@ void FastBook::add(const NewOrder& o, Events& out) {
         out.push_back(make_rejected(o.id, why));
         return;
     }
-    if (index_.count(o.id)) {
+    if (ids_.find(o.id) != IdMap::kNotFound) {
         out.push_back(make_rejected(o.id, RejectReason::DuplicateId));
         return;
     }
@@ -180,19 +179,18 @@ void FastBook::add(const NewOrder& o, Events& out) {
 }
 
 void FastBook::cancel(OrderId id, Events& out) {
-    const auto found = index_.find(id);
-    if (found == index_.end()) {
+    const std::uint32_t slot = ids_.find(id);
+    if (slot == IdMap::kNotFound) {
         out.push_back(make_rejected(id, RejectReason::UnknownOrder));
         return;
     }
-    const std::uint32_t slot = found->second;
     out.push_back(make_cancelled(id, pool_[slot].qty));
     remove(slot);
 }
 
 void FastBook::modify(OrderId id, Price new_price, Qty new_qty, Events& out) {
-    const auto found = index_.find(id);
-    if (found == index_.end()) {
+    const std::uint32_t slot = ids_.find(id);
+    if (slot == IdMap::kNotFound) {
         out.push_back(make_rejected(id, RejectReason::UnknownOrder));
         return;
     }
@@ -204,7 +202,6 @@ void FastBook::modify(OrderId id, Price new_price, Qty new_qty, Events& out) {
         out.push_back(make_rejected(id, RejectReason::InvalidPrice));
         return;
     }
-    const std::uint32_t slot = found->second;
     Node& n = pool_[slot];
     if (new_price == n.price && new_qty <= n.qty) {
         levels(n.side)[idx(n.price)].total -= n.qty - new_qty;
@@ -268,8 +265,7 @@ std::string FastBook::check_invariants() const {
                 if (n.prev != prev) return "broken prev link";
                 if (n.side != side || idx(n.price) != i) return "node stored on wrong level";
                 if (n.qty == 0) return "resting order with zero quantity";
-                const auto f = index_.find(n.id);
-                if (f == index_.end() || f->second != s) return "id index disagrees with book";
+                if (ids_.find(n.id) != s) return "id index disagrees with book";
                 total += n.qty;
                 ++count;
                 prev = s;
@@ -288,7 +284,7 @@ std::string FastBook::check_invariants() const {
     };
     if (auto e = check(bids_, Side::Buy); !e.empty()) return e;
     if (auto e = check(asks_, Side::Sell); !e.empty()) return e;
-    if (orders != live_ || orders != index_.size()) return "live order count mismatch";
+    if (orders != live_ || orders != ids_.size()) return "live order count mismatch";
     return {};
 }
 

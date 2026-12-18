@@ -3,12 +3,71 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include "ob/types.hpp"
 
 namespace ob {
+
+// Open-addressing hash map OrderId -> pool slot with linear probing and backward-shift
+// deletion. Allocated once at construction, so inserts and erases never touch the heap
+// (std::unordered_map allocates a node per insert). Key 0 is reserved as "empty", which is
+// safe because order id 0 is rejected as invalid.
+class IdMap {
+public:
+    static constexpr std::uint32_t kNotFound = 0xFFFFFFFFu;
+
+    explicit IdMap(std::size_t max_entries) {
+        std::size_t cap = 16;
+        while (cap < max_entries * 2) cap <<= 1;  // load factor <= 0.5
+        mask_ = cap - 1;
+        table_.assign(cap, Entry{});
+    }
+
+    std::uint32_t find(OrderId key) const {
+        for (std::size_t i = home(key);; i = (i + 1) & mask_) {
+            if (table_[i].key == key) return table_[i].value;
+            if (table_[i].key == 0) return kNotFound;
+        }
+    }
+    void insert(OrderId key, std::uint32_t value) {
+        std::size_t i = home(key);
+        while (table_[i].key != 0) i = (i + 1) & mask_;
+        table_[i] = Entry{key, value};
+        ++size_;
+    }
+    void erase(OrderId key) {
+        std::size_t i = home(key);
+        while (table_[i].key != key) i = (i + 1) & mask_;
+        std::size_t j = i;
+        for (;;) {
+            j = (j + 1) & mask_;
+            if (table_[j].key == 0) break;
+            const std::size_t k = home(table_[j].key);
+            // Entry j may move into the hole at i unless its home slot k lies in (i, j].
+            const bool stays = i <= j ? (i < k && k <= j) : (i < k || k <= j);
+            if (stays) continue;
+            table_[i] = table_[j];
+            i = j;
+        }
+        table_[i].key = 0;
+        --size_;
+    }
+    std::size_t size() const { return size_; }
+
+private:
+    struct Entry {
+        OrderId key = 0;
+        std::uint32_t value = 0;
+    };
+    std::size_t home(OrderId key) const {
+        return static_cast<std::size_t>((key * 0x9E3779B97F4A7C15ull) >> 20) & mask_;
+    }
+
+    std::vector<Entry> table_;
+    std::size_t mask_ = 0;
+    std::size_t size_ = 0;
+};
 
 // Performance-oriented limit order book with the exact same semantics as ReferenceBook.
 //
@@ -72,7 +131,7 @@ private:
     std::vector<Level> asks_;
     std::vector<Node> pool_;
     std::uint32_t free_head_ = kNil;
-    std::unordered_map<OrderId, std::uint32_t> index_;
+    IdMap ids_;
     std::size_t live_ = 0;
     std::int64_t best_bid_ = -1;  // level index, or -1 when the side is empty
     std::int64_t best_ask_ = -1;

@@ -1,0 +1,21 @@
+# Build a small book
+ADD BUY  LIMIT 99  10 1
+ADD BUY  LIMIT 99  5  2
+ADD BUY  LIMIT 98  20 3
+ADD SELL LIMIT 101 8  4
+ADD SELL LIMIT 102 15 5
+DEPTH
+# A buyer crosses the spread: price priority, then time priority
+ADD BUY  LIMIT 102 12 6
+# Post-only that would cross is rejected, otherwise it rests
+ADD BUY  POSTONLY 102 4 7
+ADD BUY  POSTONLY 100 4 8
+# FOK that cannot be filled completely leaves the book untouched
+ADD SELL FOK 98 100 9
+# Sell side sweeps bids with IOC; remainder is cancelled
+ADD SELL IOC 99 20 10
+# Modify and cancel
+MODIFY 3 97 20
+CANCEL 3
+CANCEL 3
+DEPTH
