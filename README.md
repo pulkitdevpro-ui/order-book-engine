@@ -1,5 +1,7 @@
 # order-book-engine
 
+[![CI](https://github.com/pulkitdevpro-ui/order-book-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/pulkitdevpro-ui/order-book-engine/actions/workflows/ci.yml)
+
 A **limit order book matching engine** in C++20: the component at the heart of every exchange. It matches buy and sell orders by price-time priority, supports six order operations, and ships with two implementations — a simple reference book that serves as an executable specification, and an allocation-free fast book that is **differentially tested against it** on hundreds of thousands of random operations.
 
 No dependencies besides GoogleTest (tests only).
@@ -127,6 +129,17 @@ Across the three runs, FastBook throughput was 1.1-1.3x the reference and its p9
 - The fast book's win is mainly **tail latency**: p99 is about 2x lower and the worst case is two orders of magnitude lower, because it never allocates or rebalances a tree on the hot path. The reference book's occasional multi-millisecond outliers come from allocation and page faults.
 - The **median is worse** than the reference (about 166 vs 121 ns). The likely cause is cache misses in the id hash table (a multiplicative hash scatters sequential ids across a 16 MB table), but I have not profiled it, so treat that as a hypothesis.
 - This is a single-threaded measurement on a shared cloud VM, so absolute numbers are noisy; relative shapes were consistent across runs.
+
+## How I built this
+
+This project was built with AI coding assistants, and I want to be clear about the split of work.
+
+- **I wrote the plan first:** the scope, the matching rules, the folder layout, and a list of rules for the AI to follow: one module at a time, never weaken or skip a test to get green, never invent benchmark numbers, integer tick prices, and bounded resources for untrusted input.
+- **The AI wrote most of the code** from that plan, module by module: reference book first, then the fast book, then tests, benchmark and CLI.
+- **I did not take the output on trust.** Correctness rests on checks that do not depend on the AI being right: the simple `ReferenceBook` as an oracle, differential tests that require identical event streams from both books, invariant and conservation checks after every random operation, and the full suite under ASan + UBSan and `-Werror` in CI on both g++ and clang++.
+- **Benchmark numbers are from real runs** on the machine listed above, including the result where the fast book is slower (median latency).
+
+What I learned most: writing a precise spec and an independent oracle is what makes AI-generated code safe to rely on.
 
 ## Limitations and future work
 
